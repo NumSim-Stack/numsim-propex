@@ -1,8 +1,10 @@
-cmake_minimum_required(VERSION 3.15...3.24)
+cmake_minimum_required(VERSION 3.25)
 
 project(numsim-propex LANGUAGES CXX)
 
-include(FetchContent)
+include(cmake/numsim_bootstrap.cmake)
+include(NumSimOptimization)
+numsim_optimization()
 
 # Set project include directory
 set(${PROJECT_NAME}_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/include/${PROJECT_NAME})
@@ -101,13 +103,10 @@ endif()
 if(BUILD_TESTS)
     enable_testing()
     include(CTest)
-    FetchContent_Declare(
-      googletest
-      URL https://github.com/google/googletest/archive/03597a01ee50ed33e9dfd640b249b4be3799d395.zip
-    )
-    # For Windows: Prevent overriding the parent project's compiler/linker settings
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-    FetchContent_MakeAvailable(googletest)
+    include(NumSimDependency)
+    include(NumSimGoogleTest)
+    numsim_googletest()
+    include(NumSimWarnings)
     include(GoogleTest)
     # Uncomment when tests exist
     add_subdirectory(tests)
