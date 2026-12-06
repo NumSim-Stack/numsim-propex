@@ -29,18 +29,9 @@ set(${PROJECT_NAME}_HEADER
     include/propex/ownership_policies.h
 )
 
-# Add the library
-add_library(${PROJECT_NAME} STATIC ${${PROJECT_NAME}_HEADER}
-    include/propex/ownership_policies.h
-    include/propex/propex_registry.h
-    include/propex/key_traits.h
-    include/propex/property_view.h
-    include/propex/propex_fwd.h
-    include/propex/propex_node.h
-)
-
-# Explicitly set the linker language
-set_target_properties(${PROJECT_NAME} PROPERTIES LINKER_LANGUAGE CXX)
+# Add the library: header-only. A STATIC library without sources has no
+# objects, and MSVC then writes no .lib for the tests to link.
+add_library(${PROJECT_NAME} INTERFACE)
 
 # Add alias for easier linking
 add_library(${PROJECT_NAME}::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
@@ -48,12 +39,13 @@ add_library(${PROJECT_NAME}::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
 # Include directories
 target_include_directories(
   ${PROJECT_NAME}
-  PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
           $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
 # Enable required C++ features
-target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_17)
+# The headers use concepts and requires-clauses.
+target_compile_features(${PROJECT_NAME} INTERFACE cxx_std_20)
 
 # Build options
 option(${PROJECT_NAME}_INSTALL_LIBRARY "Enable installing of ${PROJECT_NAME} library" ON)
