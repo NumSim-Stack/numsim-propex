@@ -8,7 +8,7 @@ namespace numsim::propex {
  * @tparam T          Stored value type.
  * @tparam Ownership  Ownership policy template.
  */
-template <class T, template <class> class Ownership>
+template <class T, template <class> class Ownership, typename Traits>
 class node;
 
 }

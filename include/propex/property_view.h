@@ -42,6 +42,7 @@
 #define PROPEX_PROPERTY_VIEW_H
 
 #include "ownership_policies.h"
+#include "propex_fwd.h"
 #include <stdexcept>
 #include <utility>
 
@@ -54,17 +55,6 @@
 namespace numsim::propex {
 
 /**
- * @brief Forward declaration for a node type used with property_view.
- *
- * The `Node` template must accept `(T, Ownership)` as template parameters
- * and expose:
- *  - `auto get() const`
- *  - `template<class U> void set(U&&)`
- */
-template <class T, template <class> class Ownership>
-class node;
-
-/**
  * @class property_view
  * @brief Thin non-owning interface for manipulating `node<T, Ownership>` instances.
  *
@@ -74,16 +64,16 @@ class node;
  *
  * @ingroup propex-core
  */
-template <class T,
-         template <class, template <class> class> class Node,
-         template <class> class Ownership = ownership::by_value>
+template <class Node>
 class property_view {
 public:
     /// Storage and trait helpers for interoperability with ownership policies.
-    using make_storage   = ownership::make_storage<Ownership<T>>;
+    using make_storage = typename Node::make_storage;
+    using ownership_t = typename Node::ownership_t;
+    using value_type= typename Node::value_type;
 
     /// Whether this ownership policy returns a reference (`true`) or a value (`false`).
-    static constexpr inline bool returns_reference_v = ownership::returns_reference_v<Ownership<T>>;
+    static constexpr inline bool returns_reference_v = ownership::returns_reference_v<ownership_t>;
 
     // -------------------------------------------------------------------------
     // Constructors and Assignment
@@ -93,7 +83,7 @@ public:
     constexpr property_view() noexcept = default;
 
     /// @brief Constructs a view bound to an existing node.
-    constexpr explicit property_view(Node<T, Ownership>* n) noexcept : node_(n) {}
+    constexpr explicit property_view(Node* n) noexcept : node_(n) {}
 
     /// @brief Move-constructs a view, transferring the node binding.
     constexpr property_view(property_view&& other) noexcept
@@ -133,13 +123,13 @@ public:
     }
 
     /// @brief Checked mutation — throws if unbound.
-    constexpr void set_checked(const T& v) {
+    constexpr void set_checked(const value_type& v) {
         if (!node_) throw std::runtime_error("property_view: null access");
         node_->set(v);
     }
 
     /// @brief Unchecked mutation — asserts in debug builds.
-    constexpr void set(const T& v) noexcept {
+    constexpr void set(const value_type& v) noexcept {
         PROPERTYVIEW_ASSERT(node_);
         node_->set(v);
     }
@@ -156,7 +146,7 @@ public:
     // -------------------------------------------------------------------------
 
     /// @brief Checked access returning a reference (reference-returning policies only).
-    [[nodiscard]] constexpr const T& get_checked() const
+    [[nodiscard]] constexpr value_type& get_checked()
         requires (returns_reference_v)
     {
         if (!node_) throw std::runtime_error("property_view: null access");
@@ -164,7 +154,7 @@ public:
     }
 
     /// @brief Checked access returning by value (value-returning policies only).
-    [[nodiscard]] constexpr T get_checked() const
+    [[nodiscard]] constexpr value_type get_checked() const
         requires (!returns_reference_v)
     {
         if (!node_) throw std::runtime_error("property_view: null access");
@@ -172,7 +162,15 @@ public:
     }
 
     /// @brief Unchecked access returning a reference.
-    [[nodiscard]] constexpr const T& get() const noexcept
+    [[nodiscard]] constexpr value_type& get() noexcept
+        requires (returns_reference_v)
+    {
+        PROPERTYVIEW_ASSERT(node_);
+        return node_->get();
+    }
+
+    /// @brief Unchecked access returning a constant reference.
+    [[nodiscard]] constexpr const value_type& get() const noexcept
         requires (returns_reference_v)
     {
         PROPERTYVIEW_ASSERT(node_);
@@ -180,16 +178,21 @@ public:
     }
 
     /// @brief Unchecked access returning by value.
-    [[nodiscard]] constexpr T get() const noexcept
+    [[nodiscard]] constexpr value_type get() const noexcept
         requires (!returns_reference_v)
     {
         PROPERTYVIEW_ASSERT(node_);
         return node_->get();
     }
 
+    /// @brief Unchecked access returning const pointer to node.
+    [[nodiscard]] constexpr const Node* data() const noexcept
+    {
+        return node_;
+    }
 private:
     /// @brief Non-owning pointer to the underlying node.
-    Node<T, Ownership>* node_{nullptr};
+    Node* node_{nullptr};
 };
 
 } // namespace numsim::propex

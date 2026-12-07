@@ -20,9 +20,8 @@
 
 #include <stdexcept>
 #include <memory>
-#include <atomic>
 
-namespace ownership {
+namespace numsim::propex::ownership {
 
 /**
  * @brief Owns a value by copy.
@@ -121,46 +120,8 @@ struct by_shared {
     const T& get() const noexcept { return *ptr; }
 };
 
-/**
- * @brief Owns a value stored in an atomic variable.
- *
- * The `by_atomic` ownership policy encapsulates a `std::atomic<T>` for
- * thread-safe concurrent access. Reading or writing the value is lock-free.
- *
- * The policy provides direct access to the underlying `std::atomic<T>` via
- * `get()` and a convenience setter via `set(T)`.
- *
- * @tparam T Value type (must be atomically assignable).
- *
- * @code
- * ownership::by_atomic<int> counter(0);
- * counter.get().fetch_add(1); // atomic increment
- * counter.set(42);            // store a new value
- * @endcode
- */
-template <class T>
-struct by_atomic {
-    /// The atomically stored value.
-    std::atomic<T> value;
-
-    /// Constructs a new instance initializing the atomic with @p v.
-    explicit by_atomic(T v) noexcept : value(v) {}
-
-    /// Returns a reference to the underlying atomic object.
-    std::atomic<T>& get() noexcept { return value; }
-
-    /// Returns a const reference to the underlying atomic object.
-    const std::atomic<T>& get() const noexcept { return value; }
-
-    /// Atomically stores a new value.
-    void set(T v) noexcept { value.store(v, std::memory_order_relaxed); }
-};
-
 template<class Ownership>
 struct returns_reference : std::true_type{};
-
-template<typename T>
-struct returns_reference<by_atomic<T>> : std::false_type{};
 
 template<class Ownership>
 concept returns_reference_v = returns_reference<Ownership>::value;
@@ -213,6 +174,7 @@ struct storage_traits;
 // by_value<T>
 template<class T>
 struct storage_traits<by_value<T>> {
+    static constexpr inline T& get(by_value<T>& s) noexcept { return s.get(); }
     static constexpr inline const T& get(const by_value<T>& s) noexcept { return s.get(); }
     template<class U>
     static constexpr inline void set(by_value<T>& s, U&& v) noexcept { s.get() = std::forward<U>(v); }
@@ -221,6 +183,7 @@ struct storage_traits<by_value<T>> {
 // by_reference<T>
 template<class T>
 struct storage_traits<by_reference<T>> {
+    static inline T& get(by_reference<T>& s) { return s.get(); }
     static inline const T& get(const by_reference<T>& s) { return s.get(); }
     template<class U>
     static inline void set(by_reference<T>& s, U&& v) { s.get() = std::forward<U>(v); }
@@ -229,19 +192,13 @@ struct storage_traits<by_reference<T>> {
 // by_shared<T>
 template<class T>
 struct storage_traits<by_shared<T>> {
+    static inline T& get(by_shared<T>& s) { return s.get(); }
     static inline const T& get(const by_shared<T>& s) { return s.get(); }
     template<class U>
     static inline void set(by_shared<T>& s, U&& v) { s.get() = std::forward<U>(v); }
     static inline void set(by_shared<T>& s, std::shared_ptr<T>&& sp) noexcept { s.ptr = std::move(sp); }
 };
 
-// by_atomic<T>
-template<class T>
-struct storage_traits<by_atomic<T>> {
-    static constexpr inline T get(const by_atomic<T>& s) noexcept { return s.value.load(std::memory_order_relaxed); }
-    template<class U>
-    static constexpr inline void set(by_atomic<T>& s, U&& v) noexcept { s.set(static_cast<T>(std::forward<U>(v))); }
-};
-} // namespace ownership
+} // namespace numsim::propex::ownership
 
 #endif // OWNERSHIP_POLICIES_H

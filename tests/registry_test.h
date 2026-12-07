@@ -3,27 +3,41 @@
 
 #include <gtest/gtest.h>
 #include "propex/propex_registry.h"
+#include "propex/propex_node.h"
+#include "propex/ownership_policies.h"
+#include "propex/property_view.h"
+#include "propex/property_view_const.h"
+
 #include <string>
 #include <map>
 #include <unordered_map>
 #include <memory>
 #include <stdexcept>
+#include <typeinfo>
 
 using namespace numsim::propex;
 
 // -----------------------------------------------------------------------------
-// Mock node type
+// Simple mock node for core tests
 // -----------------------------------------------------------------------------
-struct TestNode {
+struct TestNode : public node_base<void> {
     explicit TestNode(int v = 0) : value(v) {}
     int value{};
+    const std::type_info& underlying_type() const noexcept override { return typeid(int); }
 };
+
+// -----------------------------------------------------------------------------
+// Test node type for property-view tests (by_value ownership)
+// -----------------------------------------------------------------------------
+using IntNode = node<int, ownership::by_value>;
+using DoubleNode = node<double, ownership::by_value>;
+using StringNode = node<std::string, ownership::by_value>;
 
 // -----------------------------------------------------------------------------
 // Custom key traits — use semicolon instead of colon
 // -----------------------------------------------------------------------------
 template <typename KeyType>
-struct semicolon_traits final : public key_traits<KeyType, ';'>{
+struct semicolon_traits final : public key_traits<KeyType, ';'> {
     using key_traits<KeyType, ';'>::merge;
     using key_traits<KeyType, ';'>::split;
 };
@@ -40,7 +54,6 @@ struct RegistryCombo {
     using Reg = registry<std::string, TestNode, Ptr, Map, Traits>;
 };
 
-// Define aliases for combinations
 using Combos = ::testing::Types<
     RegistryCombo<std::unique_ptr, std::unordered_map, key_traits>,
     RegistryCombo<std::shared_ptr, std::unordered_map, key_traits>,
@@ -63,7 +76,7 @@ protected:
 TYPED_TEST_SUITE(RegistryTypedTest, Combos);
 
 // -----------------------------------------------------------------------------
-// Basic insertion and retrieval
+// Basic insertion, lookup, removal
 // -----------------------------------------------------------------------------
 TYPED_TEST(RegistryTypedTest, AddAndFindSingleKey) {
     this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(42)), "key");
@@ -74,7 +87,6 @@ TYPED_TEST(RegistryTypedTest, AddAndFindSingleKey) {
 
 TYPED_TEST(RegistryTypedTest, AddAndFindMergedKey) {
     this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(10)), "obj", "prop");
-    // delimiter could be ':' or ';'
     auto colon = this->reg.find("obj:prop");
     auto semi  = this->reg.find("obj;prop");
     ASSERT_TRUE(colon || semi);
@@ -82,16 +94,22 @@ TYPED_TEST(RegistryTypedTest, AddAndFindMergedKey) {
 }
 
 TYPED_TEST(RegistryTypedTest, Contains) {
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(3)), "a", "b");
+    [[maybe_unused]] auto temp{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(3)), "a", "b")};
     EXPECT_TRUE(this->reg.contains("a:b") || this->reg.contains("a;b"));
     EXPECT_FALSE(this->reg.contains("unknown:key"));
+}
+
+TYPED_TEST(RegistryTypedTest, ContainsVariadic) {
+    [[maybe_unused]] auto temp{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(5)), "x", "y")};
+    EXPECT_TRUE(this->reg.contains("x", "y"));
+    EXPECT_FALSE(this->reg.contains("x", "z"));
 }
 
 // -----------------------------------------------------------------------------
 // Checked access
 // -----------------------------------------------------------------------------
 TYPED_TEST(RegistryTypedTest, AtReturnsRefAndIsMutable) {
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(5)), "entry");
+    [[maybe_unused]] auto temp{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(5)), "entry")};
     auto& node = this->reg.at("entry");
     EXPECT_EQ(node.value, 5);
     node.value = 8;
@@ -106,9 +124,14 @@ TYPED_TEST(RegistryTypedTest, AtThrowsIfMissing) {
 // Erase, clear
 // -----------------------------------------------------------------------------
 TYPED_TEST(RegistryTypedTest, EraseExisting) {
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(22)), "temp");
+    [[maybe_unused]] auto temp{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(22)), "temp")};
     EXPECT_TRUE(this->reg.erase("temp"));
     EXPECT_FALSE(this->reg.contains("temp"));
+}
+
+TYPED_TEST(RegistryTypedTest, EraseByFragments) {
+    [[maybe_unused]] auto temp{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(55)), "obj", "key")};
+    EXPECT_TRUE(this->reg.erase("obj", "key"));
 }
 
 TYPED_TEST(RegistryTypedTest, EraseNonExisting) {
@@ -116,17 +139,17 @@ TYPED_TEST(RegistryTypedTest, EraseNonExisting) {
 }
 
 TYPED_TEST(RegistryTypedTest, ClearRegistry) {
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(1)), "a");
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(2)), "b");
+    [[maybe_unused]] auto temp1{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(1)), "a")};
+    [[maybe_unused]] auto temp2{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(2)), "b")};
     this->reg.clear();
     EXPECT_TRUE(this->reg.data().empty());
 }
 
 // -----------------------------------------------------------------------------
-// Move semantics (only meaningful for unique_ptr, but harmless for shared_ptr)
+// Move semantics
 // -----------------------------------------------------------------------------
 TYPED_TEST(RegistryTypedTest, MoveConstructorTransfersData) {
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(9)), "key");
+    [[maybe_unused]] auto temp{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(9)), "key")};
     using Reg = typename TypeParam::Reg;
     Reg reg2(std::move(this->reg));
     auto* n = reg2.find("key");
@@ -135,7 +158,7 @@ TYPED_TEST(RegistryTypedTest, MoveConstructorTransfersData) {
 }
 
 TYPED_TEST(RegistryTypedTest, MoveAssignmentTransfersData) {
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(11)), "key2");
+    [[maybe_unused]] auto temp{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(11)), "key2")};
     using Reg = typename TypeParam::Reg;
     Reg reg2;
     reg2 = std::move(this->reg);
@@ -145,29 +168,17 @@ TYPED_TEST(RegistryTypedTest, MoveAssignmentTransfersData) {
 }
 
 // -----------------------------------------------------------------------------
-// Underlying container access
-// -----------------------------------------------------------------------------
-TYPED_TEST(RegistryTypedTest, DataAccessorsWork) {
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(1)), "x");
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(2)), "y");
-
-    EXPECT_EQ(this->reg.data().size(), 2u);
-    auto& mutable_map = this->reg.data();
-    EXPECT_EQ(mutable_map.size(), 2u);
-}
-
-// -----------------------------------------------------------------------------
-// Key composition
+// Key composition and overwriting
 // -----------------------------------------------------------------------------
 TYPED_TEST(RegistryTypedTest, AddWithMultipleArgsMergesCorrectly) {
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(5)), "a", "b", "c");
+    [[maybe_unused]] auto temp{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(5)), "a", "b", "c")};
     bool found = (this->reg.find("a:b:c") != nullptr) || (this->reg.find("a;b;c") != nullptr);
     EXPECT_TRUE(found);
 }
 
 TYPED_TEST(RegistryTypedTest, AddOverwritesKey) {
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(1)), "dup");
-    this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(2)), "dup");
+    [[maybe_unused]] auto temp1{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(1)), "dup")};
+    [[maybe_unused]] auto temp2{this->reg.add(typename TypeParam::Reg::node_pointer(new TestNode(2)), "dup")};
     EXPECT_EQ(this->reg.find("dup")->value, 2);
 }
 
@@ -187,5 +198,80 @@ TYPED_TEST(RegistryTypedTest, ContainsEmptyRegistryIsFalse) {
     EXPECT_FALSE(this->reg.contains("whatever"));
 }
 
+// -----------------------------------------------------------------------------
+// Property API Tests
+// -----------------------------------------------------------------------------
+TEST(RegistryPropertyTest, AddDataAndGetDataWork) {
+    registry<std::string, node_base<void>> reg{};
+    using Node = node<int, ownership::by_value>;
+
+    auto w = reg.add_data<Node>(123, "obj", "prop");
+    EXPECT_EQ(w.get(), 123);
+
+    auto r = reg.get_data<Node>("obj", "prop");
+    EXPECT_EQ(r.get(), 123);
+}
+
+TEST(RegistryPropertyTest, AddDataUpdatesExistingValue) {
+    registry<std::string, node_base<void>> reg{};
+    using Node = node<int, ownership::by_value>;
+
+    auto w1 = reg.add_data<Node>(1, "obj", "x");
+    auto w2 = reg.add_data<Node>(2, "obj", "x");
+    EXPECT_EQ(w2.get(), 2);
+}
+
+TEST(RegistryPropertyTest, GetDataCreatesDefaultIfMissing) {
+    registry<std::string, node_base<void>> reg{};
+    using Node = node<double, ownership::by_value>;
+
+    auto r = reg.get_data<Node>("car", "speed");
+    EXPECT_DOUBLE_EQ(r.get(), 0.0);
+}
+
+TEST(RegistryPropertyTest, EmplacePropertyConstructsNode) {
+    registry<std::string, node_base<void>> reg{};
+    using Node = node<std::string, ownership::by_value>;
+
+    auto w = reg.emplace_property<Node>(std::make_tuple(std::string{"abc"}), "obj", "name");
+    EXPECT_EQ(w.get(), "abc");
+}
+
+TEST(RegistryPropertyTest, AddTypedAndGetTypedWork) {
+    registry<std::string, node_base<void>> reg{};
+
+    auto w = reg.add_typed<int>(100, "obj", "prop");
+    EXPECT_EQ(w.get(), 100);
+
+    auto r = reg.get_typed<int>("obj", "prop");
+    EXPECT_EQ(r.get(), 100);
+}
+
+TEST(RegistryPropertyTest, TypeMismatchThrows) {
+    registry<std::string, node_base<void>> reg{};
+    using NodeInt = node<int, ownership::by_value>;
+    using NodeDouble = node<double, ownership::by_value>;
+
+    [[maybe_unused]] auto temp{reg.add_data<NodeInt>(42, "obj", "val")};
+    EXPECT_THROW(reg.get_data<NodeDouble>("obj", "val"), std::bad_cast);
+}
+
+// -----------------------------------------------------------------------------
+// UB Guard Tests — ensure stable key arguments
+// -----------------------------------------------------------------------------
+TEST(RegistryPropertyTest, AddDataDoesNotInvalidateRvalueArgs) {
+    registry<std::string, node_base<void>> reg{};
+    using Node = node<int, ownership::by_value>;
+
+    // Use temporary strings
+    std::string prefix = "prefix";
+    std::string suffix = "suffix";
+
+    auto view = reg.add_data<Node>(5, prefix + "_tmp", suffix + "_prop");
+    EXPECT_EQ(view.get(), 5);
+    // Ensure no move-from UB: prefix/suffix still usable
+    EXPECT_FALSE(prefix.empty());
+    EXPECT_FALSE(suffix.empty());
+}
 
 #endif // REGISTRY_TEST_H

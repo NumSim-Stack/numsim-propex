@@ -1,3 +1,6 @@
+#ifndef PROPERTY_VIEW_TYPED_TEST_H
+#define PROPERTY_VIEW_TYPED_TEST_H
+
 #include <gtest/gtest.h>
 #include <memory>
 #include <atomic>
@@ -9,14 +12,18 @@
 
 using namespace numsim::propex;
 
+// ------------------------------------------------------------
+// Typed fixture setup
+// ------------------------------------------------------------
 
-// Helper wrapper so we can pass template templates to GoogleTest
+// Wrapper to pass ownership templates to GoogleTest
 template <template<class> class Policy>
 struct OwnershipTag {
     template<class T>
     using type = Policy<T>;
 };
 
+// Generic fixture: parameterized by ownership policy
 template<class OwnershipTag>
 class PropertyViewTest : public ::testing::Test {
 protected:
@@ -24,21 +31,21 @@ protected:
     using Ownership = typename OwnershipTag::template type<T>;
 
     using node_type = node<int, Ownership>;
-    using view_type = property_view<int, node, Ownership>;
+    using view_type = property_view<node_type>;
 };
 
 using OwnershipTypes = ::testing::Types<
     OwnershipTag<ownership::by_value>,
     OwnershipTag<ownership::by_reference>,
-    OwnershipTag<ownership::by_shared>,
-    OwnershipTag<ownership::by_atomic>
+    OwnershipTag<ownership::by_shared>
     >;
 
 TYPED_TEST_SUITE(PropertyViewTest, OwnershipTypes);
 
-// -----------------------------------------------------------------------------
-// Tests
-// -----------------------------------------------------------------------------
+// ------------------------------------------------------------
+// Generic Tests — Apply to all Ownership Types
+// ------------------------------------------------------------
+
 TYPED_TEST(PropertyViewTest, DefaultConstructedViewIsInvalid) {
     using View = typename TestFixture::view_type;
     View v;
@@ -57,7 +64,7 @@ TYPED_TEST(PropertyViewTest, BoundViewIsValid) {
 TYPED_TEST(PropertyViewTest, CheckedAndUncheckedGetMatch) {
     using Node = typename TestFixture::node_type;
     using View = typename TestFixture::view_type;
-    int val{17};
+    int val{42};
     Node n(val);
     View v(&n);
     EXPECT_EQ(v.get_checked(), v.get());
@@ -72,7 +79,7 @@ TYPED_TEST(PropertyViewTest, CheckedGetThrowsWhenUnbound) {
 TYPED_TEST(PropertyViewTest, CheckedSetThrowsWhenUnbound) {
     using View = typename TestFixture::view_type;
     View v;
-    EXPECT_THROW(v.set_checked(5), std::runtime_error);
+    EXPECT_THROW(v.set_checked(123), std::runtime_error);
 }
 
 TYPED_TEST(PropertyViewTest, AssignmentOperatorSetsValue) {
@@ -97,29 +104,34 @@ TYPED_TEST(PropertyViewTest, MoveTransfersBinding) {
     EXPECT_EQ(b.get_checked(), 88);
 }
 
-// -----------------------------------------------------------------------------
+// ------------------------------------------------------------
 // Ownership-specific Tests
-// -----------------------------------------------------------------------------
+// ------------------------------------------------------------
+
 TEST(PropertyViewOwnership, ByReferenceReflectsExternalChange) {
     int external = 99;
     node<int, ownership::by_reference> n(external);
-    property_view<int, node, ownership::by_reference> v(&n);
+    property_view<node<int, ownership::by_reference>> v(&n);
+
     EXPECT_EQ(v.get_checked(), 99);
     external = 123;
     EXPECT_EQ(v.get_checked(), 123);
+
+    v.set(777);
+    EXPECT_EQ(external, 777);
 }
 
 TEST(PropertyViewOwnership, BySharedReflectsSharedChange) {
     auto sp = std::make_shared<int>(7);
-    node<int, ownership::by_shared> n(sp);
-    property_view<int, node, ownership::by_shared> v(&n);
-    *sp = 44;
-    EXPECT_EQ(v.get_checked(), 44);
+    node<int, ownership::by_shared> n1(sp);
+    node<int, ownership::by_shared> n2(sp);
+
+    property_view<node<int, ownership::by_shared>> v1(&n1);
+    property_view<node<int, ownership::by_shared>> v2(&n2);
+
+    v1 = 44;
+    EXPECT_EQ(v2.get_checked(), 44);
+    EXPECT_EQ(*sp, 44);
 }
 
-TEST(PropertyViewOwnership, ByAtomicStoresAtomically) {
-    node<int, ownership::by_atomic> n(5);
-    property_view<int, node, ownership::by_atomic> v(&n);
-    v.set(100);
-    EXPECT_EQ(v.get_checked(), 100);
-}
+#endif // PROPERTY_VIEW_TYPED_TEST_H

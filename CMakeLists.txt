@@ -37,6 +37,8 @@ add_library(${PROJECT_NAME} STATIC ${${PROJECT_NAME}_HEADER}
     include/propex/property_view.h
     include/propex/propex_fwd.h
     include/propex/propex_node.h
+    include/propex/property_view_const.h
+    include/propex/propex.h
 )
 
 # Explicitly set the linker language
@@ -122,8 +124,7 @@ if(BUILD_TESTS)
 endif()
 
 if(BUILD_EXAMPLES)
-    # Uncomment when examples exist
-    #add_subdirectory(examples)
+    add_subdirectory(examples)
 endif()
 
 # CPack configuration

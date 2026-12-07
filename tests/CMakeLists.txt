@@ -39,4 +39,6 @@ target_sources(numsim_propex_test
     key_traits_test.h
     registry_test.h
     property_view_test.h
+    property_system_test.h
+    property_view_const_test.h
 )
